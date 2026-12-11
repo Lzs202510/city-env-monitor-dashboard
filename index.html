@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>云瞰 · 城市环境监测可视化平台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%2300e5ff' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%2300e5ff'/%3E%3C/svg%3E">
+<!-- 唯一外部依赖：ECharts 5（加载失败时页面会展示错误提示层与重新加载按钮） -->
+<script src="https://cdn.staticfile.org/echarts/5.4.3/echarts.min.js"></script>
+<style>
+/* ==================== 主题变量与基础重置 ==================== */
+:root{
+  --bg:#050a1f;
+  --panel:rgba(8,20,45,.85);
+  --line:rgba(0,229,255,.18);
+  --cyan:#00e5ff;
+  --blue:#4f9dff;
+  --green:#00ffa3;
+  --yellow:#ffe14d;
+  --orange:#ff9f43;
+  --red:#ff4d5e;
+  --txt:rgba(255,255,255,.92);
+  --txt-sub:rgba(255,255,255,.55);
+}
+*{ margin:0; padding:0; box-sizing:border-box; }
+html,body{ width:100%; height:100%; overflow:hidden; }
+body{
+  background:var(--bg);
+  color:var(--txt);
+  font-family:'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif;
+}
+/* 全局氛围光晕 */
+body::before{
+  content:''; position:fixed; inset:0; pointer-events:none;
+  background:
+    radial-gradient(1100px 460px at 50% -8%, rgba(0,229,255,.09), transparent 65%),
+    radial-gradient(760px 380px at 96% 106%, rgba(79,157,255,.06), transparent 65%);
+}
+
+/* ==================== 缩放容器（1920×1080 设计基准） ==================== */
+#screen{
+  position:absolute; left:0; top:0; width:1920px; height:1080px;
+  transform-origin:0 0;
+  display:flex; flex-direction:column;
+  background-image:radial-gradient(circle, rgba(0,229,255,.05) 1px, transparent 1.6px);
+  background-size:30px 30px;
+}
+
+/* ==================== 顶栏 ==================== */
+.top-bar{
+  flex:none; height:100px; position:relative;
+  display:flex; align-items:center; padding:0 30px;
+  border-bottom:1px solid rgba(0,229,255,.16);
+}
+/* 顶栏底部中央菱形装饰 */
+.top-bar::after{
+  content:''; position:absolute; left:50%; bottom:-5px; width:8px; height:8px;
+  transform:translateX(-50%) rotate(45deg);
+  background:#071230; border:1px solid rgba(0,229,255,.7);
+  box-shadow:0 0 10px rgba(0,229,255,.5); z-index:2;
+}
+.title-wrap{ width:100%; }
+.title-row{ display:flex; align-items:center; gap:24px; }
+.hd-line{ flex:1; height:2px; position:relative; }
+.hd-line::after{
+  content:''; position:absolute; top:-2px; width:6px; height:6px;
+  transform:rotate(45deg); background:var(--cyan); box-shadow:0 0 10px var(--cyan);
+}
+.line-l{ background:linear-gradient(90deg, rgba(0,229,255,0), rgba(0,229,255,.8)); }
+.line-l::after{ right:0; }
+.line-r{ background:linear-gradient(90deg, rgba(0,229,255,.8), rgba(0,229,255,0)); }
+.line-r::after{ left:0; }
+.top-bar h1{
+  display:flex; align-items:center; gap:16px; white-space:nowrap;
+  font-size:32px; letter-spacing:7px; font-weight:700; color:#fff;
+  text-shadow:0 0 22px rgba(0,229,255,.5);
+}
+.logo{ width:34px; height:34px; flex:none; filter:drop-shadow(0 0 8px rgba(0,229,255,.8)); }
+.top-sub{ margin-top:4px; text-align:center; font-size:11px; letter-spacing:5px; color:rgba(0,229,255,.55); }
+.top-clock{
+  margin-top:6px; text-align:center; font-size:16px; letter-spacing:3px;
+  color:rgba(255,255,255,.88); font-variant-numeric:tabular-nums;
+  text-shadow:0 0 12px rgba(0,229,255,.35);
+}
+.clk-week{ margin-left:14px; color:var(--cyan); }
+
+/* ==================== 三列布局 ==================== */
+.dashboard{ flex:1; min-height:0; display:flex; gap:14px; padding:12px 16px 16px; }
+.col{ display:flex; flex-direction:column; gap:14px; min-height:0; }
+.col-left{ width:470px; flex:none; }
+.col-center{ flex:1; min-width:0; }
+.col-right{ width:500px; flex:none; }
+
+/* ==================== 面板通用（含四角描边角标） ==================== */
+.panel{
+  flex:none; position:relative; display:flex; flex-direction:column; min-height:0;
+  background:var(--panel); border:1px solid var(--line); border-radius:6px;
+  box-shadow:inset 0 0 30px rgba(0,229,255,.04), 0 4px 18px rgba(0,0,0,.35);
+}
+/* 伪元素四角描边：::before 画上侧两角，::after 画下侧两角 */
+.panel::before, .panel::after,
+.kpi-card::before, .kpi-card::after{
+  content:''; position:absolute; left:0; right:0; height:14px;
+  pointer-events:none; z-index:3; background-repeat:no-repeat;
+  background-image:
+    linear-gradient(rgba(0,229,255,.9), rgba(0,229,255,.9)),
+    linear-gradient(rgba(0,229,255,.9), rgba(0,229,255,.9)),
+    linear-gradient(rgba(0,229,255,.9), rgba(0,229,255,.9)),
+    linear-gradient(rgba(0,229,255,.9), rgba(0,229,255,.9));
+}
+.panel::before, .kpi-card::before{
+  top:0;
+  background-size:14px 2px, 2px 14px, 14px 2px, 2px 14px;
+  background-position:left top, left top, right top, right top;
+}
+.panel::after, .kpi-card::after{
+  bottom:0;
+  background-size:14px 2px, 2px 14px, 14px 2px, 2px 14px;
+  background-position:left bottom, left bottom, right bottom, right bottom;
+}
+.panel-hd{
+  flex:none; height:42px; display:flex; align-items:center; gap:8px; padding:0 12px 0 14px;
+  border-bottom:1px solid rgba(0,229,255,.14);
+  background:linear-gradient(90deg, rgba(0,229,255,.10), rgba(0,229,255,0) 60%);
+}
+/* 标题左侧竖条发光 */
+.panel-hd::before{
+  content:''; width:4px; height:16px; border-radius:2px; flex:none;
+  background:var(--cyan); box-shadow:0 0 10px rgba(0,229,255,.9);
+}
+.panel-hd h3{ font-size:15px; letter-spacing:2px; font-weight:600; color:#fff; display:flex; align-items:baseline; gap:8px; }
+.panel-hd h3 em{ font-style:normal; font-size:9px; letter-spacing:1px; color:rgba(0,229,255,.5); text-transform:uppercase; font-weight:400; }
+.hd-right{ margin-left:auto; display:flex; align-items:center; gap:7px; font-size:11px; color:var(--txt-sub); letter-spacing:1px; }
+.hd-right b{ color:var(--orange); font-weight:700; margin:0 2px; font-family:'Bahnschrift',Consolas,monospace; }
+.hd-chip{ margin-left:auto; font-size:11px; padding:2px 10px; border-radius:10px; border:1px solid rgba(0,229,255,.4); color:var(--cyan); letter-spacing:1px; }
+.live-dot{
+  width:7px; height:7px; border-radius:50%; flex:none;
+  background:var(--green); box-shadow:0 0 8px var(--green);
+  animation:pulse 1.6s ease-in-out infinite;
+}
+.panel-bd{ flex:1; position:relative; min-height:0; }
+.chart{ position:absolute; inset:4px 8px 8px 8px; }
+
+/* 各面板高度（三列各 924px：12px 顶部留白 + 924 + 28 双列间距 + 16 底部 = 1080 - 100 顶栏） */
+.p-gauge{ height:288px; }
+.p-th{ height:316px; }
+.p-alarm{ height:320px; }
+.kpi-row{ height:146px; }
+.p-week{ height:384px; }
+.p-rank{ height:394px; }
+.p-rose{ height:292px; }
+.p-radar{ height:292px; }
+.p-table{ height:340px; }
+
+/* ==================== 中列：数字翻牌卡 ==================== */
+.kpi-row{ display:flex; gap:14px; flex:none; }
+.kpi-card{
+  flex:1; position:relative; overflow:hidden; padding:14px 16px;
+  border:1px solid var(--line); border-radius:6px;
+  display:flex; flex-direction:column; perspective:600px;
+  background-image:
+    linear-gradient(90deg, var(--accent, #00e5ff), transparent 60%),
+    linear-gradient(160deg, rgba(0,229,255,.10), rgba(8,20,45,.88) 55%);
+  background-size:100% 2px, 100% 100%;
+  background-repeat:no-repeat;
+  box-shadow:inset 0 0 24px rgba(0,229,255,.04);
+}
+.kpi-top{ display:flex; align-items:center; gap:10px; }
+.kpi-icon{
+  width:30px; height:30px; border-radius:50%; flex:none;
+  display:flex; align-items:center; justify-content:center;
+  color:var(--accent, #00e5ff);
+  background:rgba(0,229,255,.08); border:1px solid rgba(0,229,255,.25);
+  box-shadow:0 0 10px rgba(0,229,255,.15);
+}
+.kpi-icon svg{ width:17px; height:17px; }
+.kpi-label{ font-size:13px; color:rgba(255,255,255,.78); letter-spacing:1px; line-height:1.25; display:flex; flex-direction:column; }
+.kpi-label i{ font-style:normal; font-size:8px; letter-spacing:2px; color:rgba(0,229,255,.45); }
+.kpi-num{
+  margin-top:8px; font-size:42px; line-height:1.05; font-weight:700;
+  font-family:'Bahnschrift','Segoe UI',Consolas,sans-serif;
+  color:var(--accent, #00e5ff); text-shadow:0 0 18px var(--glow, rgba(0,229,255,.55));
+  font-variant-numeric:tabular-nums; transform-origin:50% 60%;
+}
+/* 数字变化时的翻转跳动动画 */
+.kpi-num.flip{ animation:numFlip .55s ease; }
+.kpi-foot{ margin-top:auto; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--txt-sub); letter-spacing:1px; }
+.kpi-trend{ font-size:12px; font-weight:700; font-family:'Bahnschrift',Consolas,monospace; color:rgba(255,255,255,.4); }
+.kpi-trend.up{ color:#ff7b7b; }
+.kpi-trend.down{ color:var(--green); }
+
+/* ==================== 左列：告警滚动列表 ==================== */
+.alarm-wrap{ padding-top:2px; overflow:hidden; }
+#alarmList{ list-style:none; will-change:transform; }
+.alarm-item{
+  height:46px; display:flex; align-items:center; gap:10px; padding:0 14px;
+  border-bottom:1px solid rgba(255,255,255,.045); font-size:12.5px;
+}
+.alarm-item::before{
+  content:''; width:3px; height:15px; border-radius:2px; flex:none;
+  background:var(--al, var(--orange)); box-shadow:0 0 6px var(--al, var(--orange));
+}
+.alarm-item.lv-red{ --al:var(--red); }
+.alarm-item.lv-orange{ --al:var(--orange); }
+.al-time{ flex:none; font-family:Consolas,monospace; font-size:12px; color:rgba(0,229,255,.85); }
+.al-station{ flex:none; width:56px; color:rgba(255,255,255,.85); }
+.al-type{ flex:1; color:rgba(255,255,255,.62); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.al-badge{ flex:none; font-style:normal; font-size:10.5px; padding:2px 8px; border-radius:9px; border:1px solid; letter-spacing:1px; }
+.lv-red .al-badge{ color:var(--red); border-color:rgba(255,77,94,.6); background:rgba(255,77,94,.12); }
+.lv-orange .al-badge{ color:var(--orange); border-color:rgba(255,159,67,.6); background:rgba(255,159,67,.12); }
+/* 新告警入场高亮 */
+.alarm-item.fresh{ animation:freshIn 1.2s ease-out; }
+
+/* ==================== 右列：实时监测数据表 ==================== */
+.table-wrap{ display:flex; flex-direction:column; }
+.table-head{
+  flex:none; height:34px; display:flex; align-items:center; padding:0 14px;
+  font-size:12px; font-weight:600; letter-spacing:1px; color:rgba(0,229,255,.85);
+  background:rgba(0,229,255,.06); border-bottom:1px solid rgba(0,229,255,.2);
+}
+.table-body{ flex:1; overflow-y:auto; }
+.trow{
+  height:33px; display:flex; align-items:center; padding:0 14px; font-size:12.5px;
+  border-bottom:1px solid rgba(255,255,255,.05); transition:background .2s;
+}
+.trow:hover{ background:rgba(0,229,255,.05); }
+.th-name, .t-name{ width:118px; color:rgba(255,255,255,.82); }
+.th-aqi, .t-aqi{ width:64px; text-align:center; font-family:'Bahnschrift',Consolas,monospace; }
+.th-lv{ width:96px; text-align:center; }
+.t-lv{ width:96px; display:flex; justify-content:center; }
+.th-temp, .t-temp{ flex:1; text-align:right; padding-right:6px; font-family:'Bahnschrift',Consolas,monospace; color:rgba(255,255,255,.75); }
+.badge{ display:inline-block; font-style:normal; font-size:10.5px; padding:2px 9px; border-radius:9px; border:1px solid; letter-spacing:1px; }
+.badge.b0{ color:#00ffa3; border-color:rgba(0,255,163,.55); background:rgba(0,255,163,.10); }
+.badge.b1{ color:#ffe14d; border-color:rgba(255,225,77,.55); background:rgba(255,225,77,.10); }
+.badge.b2{ color:#ff9f43; border-color:rgba(255,159,67,.55); background:rgba(255,159,67,.10); }
+.badge.b3{ color:#ff6b3b; border-color:rgba(255,107,59,.55); background:rgba(255,107,59,.10); }
+.badge.b4{ color:#ff4d5e; border-color:rgba(255,77,94,.55); background:rgba(255,77,94,.10); }
+.badge.b5{ color:#d24dff; border-color:rgba(210,77,255,.55); background:rgba(210,77,255,.10); }
+
+/* 细滚动条 */
+.table-body::-webkit-scrollbar{ width:4px; }
+.table-body::-webkit-scrollbar-thumb{ background:rgba(0,229,255,.35); border-radius:2px; }
+
+/* ==================== 加载 / 错误提示层 ==================== */
+#boot{
+  position:fixed; inset:0; z-index:99; background:var(--bg);
+  display:flex; align-items:center; justify-content:center;
+  transition:opacity .3s ease;
+}
+.boot-box{ text-align:center; }
+.boot-ring{
+  width:52px; height:52px; margin:0 auto 18px; border-radius:50%;
+  border:3px solid rgba(0,229,255,.15); border-top-color:var(--cyan);
+  animation:spin 1s linear infinite;
+  box-shadow:0 0 20px rgba(0,229,255,.15);
+}
+.boot-err{ display:none; font-size:40px; color:var(--red); text-shadow:0 0 18px rgba(255,77,94,.6); margin-bottom:12px; }
+.boot-box p{ color:rgba(255,255,255,.7); font-size:14px; letter-spacing:2px; }
+#boot.error .boot-ring{ display:none; }
+#boot.error .boot-err{ display:block; }
+#boot.error p{ color:rgba(255,130,130,.9); }
+#bootRetry{
+  margin-top:18px; padding:8px 30px; cursor:pointer;
+  background:transparent; border:1px solid var(--cyan); border-radius:4px;
+  color:var(--cyan); font-size:13px; letter-spacing:3px;
+  transition:all .2s;
+}
+#bootRetry:hover{ background:rgba(0,229,255,.12); box-shadow:0 0 12px rgba(0,229,255,.35); }
+
+/* ==================== 动画 ==================== */
+@keyframes spin{ to{ transform:rotate(360deg); } }
+@keyframes pulse{ 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
+@keyframes numFlip{
+  0%{ transform:rotateX(0); }
+  40%{ transform:rotateX(78deg); opacity:.55; filter:brightness(1.8); }
+  100%{ transform:rotateX(0); }
+}
+@keyframes freshIn{
+  0%{ opacity:.15; background:rgba(0,229,255,.18); }
+  55%{ opacity:1; }
+  100%{ opacity:1; background:transparent; }
+}
+</style>
+</head>
+<body>
+
+<!-- 加载 / 错误提示层 -->
+<div id="boot">
+  <div class="boot-box">
+    <div class="boot-ring"></div>
+    <div class="boot-err">⚠</div>
+    <p id="bootText">正在加载图表引擎 ECharts…</p>
+    <button id="bootRetry" type="button" hidden>重新加载</button>
+  </div>
+</div>
+
+<!-- 1920×1080 设计基准容器（JS 按窗口等比缩放并居中） -->
+<div id="screen">
+
+  <!-- 顶栏：标题 + 副标题 + 实时时钟 -->
+  <header class="top-bar">
+    <div class="title-wrap">
+      <div class="title-row">
+        <div class="hd-line line-l"></div>
+        <h1>
+          <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="#00e5ff" stroke-width="1.6">
+            <circle cx="12" cy="12" r="9" opacity=".45"/>
+            <circle cx="12" cy="12" r="5" opacity=".8"/>
+            <circle cx="12" cy="12" r="1.6" fill="#00e5ff" stroke="none"/>
+            <path d="M12 12 L18.6 6.6"/>
+          </svg>
+          云瞰 · 城市环境监测可视化平台
+        </h1>
+        <div class="hd-line line-r"></div>
+      </div>
+      <div class="top-sub">CITY ENVIRONMENT MONITORING &amp; VISUALIZATION PLATFORM</div>
+      <div class="top-clock" id="clock">正在同步时间…</div>
+    </div>
+  </header>
+
+  <main class="dashboard">
+
+    <!-- ========== 左列 ========== -->
+    <section class="col col-left">
+      <div class="panel p-gauge">
+        <div class="panel-hd">
+          <h3>空气质量实时指数<em>AQI REAL-TIME</em></h3>
+          <span class="hd-chip" id="aqiChip">--</span>
+        </div>
+        <div class="panel-bd"><div class="chart" id="chartGauge"></div></div>
+      </div>
+
+      <div class="panel p-th">
+        <div class="panel-hd">
+          <h3>24小时温湿度变化<em>TEMP &amp; HUMIDITY</em></h3>
+          <span class="hd-right">全市 · 小时级</span>
+        </div>
+        <div class="panel-bd"><div class="chart" id="chartTempHum"></div></div>
+      </div>
+
+      <div class="panel p-alarm">
+        <div class="panel-hd">
+          <h3>环境异常告警<em>LIVE ALARM</em></h3>
+          <span class="hd-right"><i class="live-dot"></i>今日告警<b id="alarmCount">36</b>条</span>
+        </div>
+        <div class="panel-bd alarm-wrap" id="alarmBody">
+          <ul id="alarmList"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 中列 ========== -->
+    <section class="col col-center">
+      <div class="kpi-row">
+        <div class="kpi-card" style="--accent:#00e5ff;--glow:rgba(0,229,255,.55)">
+          <div class="kpi-top">
+            <span class="kpi-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>
+              </svg>
+            </span>
+            <span class="kpi-label">空气质量指数<i>AQI INDEX</i></span>
+          </div>
+          <div class="kpi-num" id="kpiAqi">--</div>
+          <div class="kpi-foot"><span id="kpiAqiLevel">等级 · --</span><span class="kpi-trend" id="trend-aqi">—</span></div>
+        </div>
+
+        <div class="kpi-card" style="--accent:#4f9dff;--glow:rgba(79,157,255,.5)">
+          <div class="kpi-top">
+            <span class="kpi-icon">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="7" cy="9" r="2.2"/><circle cx="15" cy="6.5" r="1.6"/><circle cx="16.5" cy="14.5" r="2.6"/><circle cx="8.5" cy="16.5" r="1.4"/><circle cx="12" cy="11.5" r="1.1"/>
+              </svg>
+            </span>
+            <span class="kpi-label">PM2.5 浓度<i>PM2.5 VALUE</i></span>
+          </div>
+          <div class="kpi-num" id="kpiPm">--</div>
+          <div class="kpi-foot"><span>单位 μg/m³</span><span class="kpi-trend" id="trend-pm">—</span></div>
+        </div>
+
+        <div class="kpi-card" style="--accent:#00ffa3;--glow:rgba(0,255,163,.5)">
+          <div class="kpi-top">
+            <span class="kpi-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/><line x1="12" y1="9" x2="12" y2="14"/>
+              </svg>
+            </span>
+            <span class="kpi-label">平均温度<i>AVG TEMP</i></span>
+          </div>
+          <div class="kpi-num" id="kpiTemp">--</div>
+          <div class="kpi-foot"><span>全市均值</span><span class="kpi-trend" id="trend-temp">—</span></div>
+        </div>
+
+        <div class="kpi-card" style="--accent:#ffb300;--glow:rgba(255,179,0,.5)">
+          <div class="kpi-top">
+            <span class="kpi-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+              </svg>
+            </span>
+            <span class="kpi-label">紫外线指数<i>UV INDEX</i></span>
+          </div>
+          <div class="kpi-num" id="kpiUv">--</div>
+          <div class="kpi-foot"><span id="kpiUvLevel">强度 · --</span><span class="kpi-trend" id="trend-uv">—</span></div>
+        </div>
+      </div>
+
+      <div class="panel p-week">
+        <div class="panel-hd">
+          <h3>近7日空气质量趋势<em>7-DAY AQI &amp; PM2.5</em></h3>
+          <span class="hd-right">AQI × PM2.5 双轴</span>
+        </div>
+        <div class="panel-bd"><div class="chart" id="chartWeek"></div></div>
+      </div>
+
+      <div class="panel p-rank">
+        <div class="panel-hd">
+          <h3>城区空气质量排行<em>DISTRICT RANKING</em></h3>
+          <span class="hd-right">按 AQI 实时排序</span>
+        </div>
+        <div class="panel-bd"><div class="chart" id="chartRank"></div></div>
+      </div>
+    </section>
+
+    <!-- ========== 右列 ========== -->
+    <section class="col col-right">
+      <div class="panel p-rose">
+        <div class="panel-hd">
+          <h3>污染物构成占比<em>POLLUTANT MIX</em></h3>
+          <span class="hd-right">六项指标 · %</span>
+        </div>
+        <div class="panel-bd"><div class="chart" id="chartRose"></div></div>
+      </div>
+
+      <div class="panel p-radar">
+        <div class="panel-hd">
+          <h3>站点综合指数对比<em>STATION RADAR</em></h3>
+          <span class="hd-right">6 站点 × 6 维度</span>
+        </div>
+        <div class="panel-bd"><div class="chart" id="chartRadar"></div></div>
+      </div>
+
+      <div class="panel p-table">
+        <div class="panel-hd">
+          <h3>实时监测数据<em>LIVE MONITOR</em></h3>
+          <span class="hd-right"><i class="live-dot"></i>3s 自动刷新</span>
+        </div>
+        <div class="panel-bd table-wrap">
+          <div class="table-head">
+            <span class="th-name">站点</span>
+            <span class="th-aqi">AQI</span>
+            <span class="th-lv">等级</span>
+            <span class="th-temp">温度</span>
+          </div>
+          <div class="table-body" id="monitorBody"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================== 工具函数 ==================== */
+  var $ = function (sel) { return document.querySelector(sel); };
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  var rand = function (min, max) { return min + Math.random() * (max - min); };
+  var clamp = function (v, min, max) { return Math.min(max, Math.max(min, v)); };
+  var pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
+  /* 随机游走：在当前值附近小步波动，保证刷新前后数据连续 */
+  var walk = function (v, step, min, max) { return clamp(v + rand(-step, step), min, max); };
+  var rgba = function (hex, a) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
+  };
+  var fmtTime = function (d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+
+  /* ==================== 静态配置 ==================== */
+  var DISTRICTS = ['城中区', '城东区', '城南区', '城西区', '城北区', '高新区', '滨江区', '老城区'];
+  var STATIONS = ['城东站', '城西站', '城南站', '城北站', '滨江站', '机场站'];
+  var ALARM_TYPES = [
+    { type: 'PM2.5 浓度超标', level: 'orange' },
+    { type: 'PM10 浓度超标', level: 'orange' },
+    { type: '臭氧 O₃ 浓度超标', level: 'orange' },
+    { type: '二氧化氮 NO₂ 超标', level: 'orange' },
+    { type: '能见度骤降', level: 'orange' },
+    { type: '站点设备离线', level: 'red' },
+    { type: '数据传输中断', level: 'red' },
+    { type: '风速仪通讯异常', level: 'red' }
+  ];
+  var RADAR_IND = [
+    { name: 'PM2.5', max: 150 }, { name: 'PM10', max: 250 }, { name: 'SO₂', max: 80 },
+    { name: 'NO₂', max: 80 }, { name: 'CO', max: 4 }, { name: 'O₃', max: 200 }
+  ];
+  var RADAR_RANGE = [[25, 95], [40, 150], [8, 45], [12, 50], [0.8, 2.4], [50, 150]];
+  var PAL = ['#00e5ff', '#4f9dff', '#00ffa3', '#ffe14d', '#ff9f43', '#b06bff'];
+  var WEEK_CN = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+  /* ==================== 全局模拟数据状态 ==================== */
+  var state = {
+    aqi: 76, pm25: 38, avgTemp: 17.5, uv: 5, alarmCount: 36,
+    hours: [], tempBase: [], humBase: [], tempNoise: [], humNoise: [],
+    weekDays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+    weekAqi: [], weekPm: [],
+    districtAqi: {}, districtTemp: {},
+    rose: [], radar: []
+  };
+
+  /* 初始化全部模拟数据（日变化基线 + 随机扰动） */
+  function initData() {
+    for (var i = 0; i < 24; i++) {
+      var s = Math.sin((i - 8) * Math.PI / 12); /* 正午热、凌晨冷的日变化曲线 */
+      state.hours.push(pad(i) + ':00');
+      state.tempBase.push(+(17 + 8 * s).toFixed(1));
+      state.humBase.push(Math.round(62 - 16 * s));
+      state.tempNoise.push(rand(-1, 1));
+      state.humNoise.push(rand(-2, 2));
+    }
+    state.weekAqi = state.weekDays.map(function () { return Math.round(rand(45, 120)); });
+    state.weekPm = state.weekDays.map(function () { return Math.round(rand(18, 70)); });
+    DISTRICTS.forEach(function (n) {
+      state.districtAqi[n] = Math.round(rand(35, 150));
+      state.districtTemp[n] = +rand(9, 26).toFixed(1);
+    });
+    state.rose = [
+      { name: 'PM2.5', value: +rand(16, 30).toFixed(1) },
+      { name: 'PM10', value: +rand(26, 42).toFixed(1) },
+      { name: 'SO₂', value: +rand(6, 14).toFixed(1) },
+      { name: 'NO₂', value: +rand(10, 22).toFixed(1) },
+      { name: 'CO', value: +rand(6, 12).toFixed(1) },
+      { name: 'O₃', value: +rand(14, 28).toFixed(1) }
+    ];
+    state.radar = STATIONS.map(function (name) {
+      return { name: name, values: RADAR_RANGE.map(function (r) { return +rand(r[0], r[1]).toFixed(1); }) };
+    });
+  }
+
+  /* 每轮刷新：所有指标随机游走一小步，保持连续性 */
+  function updateState() {
+    state.aqi = Math.round(walk(state.aqi, 6, 28, 185));
+    state.pm25 = Math.round(walk(state.pm25, 4, 8, 130));
+    state.avgTemp = +walk(state.avgTemp, 0.4, 8, 30).toFixed(1);
+    state.uv = Math.round(walk(state.uv, 0.6, 1, 10));
+    for (var i = 0; i < 24; i++) {
+      state.tempNoise[i] = clamp(state.tempNoise[i] + rand(-0.35, 0.35), -3, 3);
+      state.humNoise[i] = clamp(state.humNoise[i] + rand(-1.2, 1.2), -8, 8);
+    }
+    state.weekAqi = state.weekAqi.map(function (v) { return Math.round(walk(v, 5, 30, 180)); });
+    state.weekPm = state.weekPm.map(function (v) { return Math.round(walk(v, 3, 10, 110)); });
+    DISTRICTS.forEach(function (n) {
+      state.districtAqi[n] = Math.round(walk(state.districtAqi[n], 4, 22, 168));
+      state.districtTemp[n] = +walk(state.districtTemp[n], 0.3, 5, 35).toFixed(1);
+    });
+    state.rose.forEach(function (r) { r.value = +walk(r.value, r.value * 0.06, 2, 60).toFixed(1); });
+    state.radar.forEach(function (st) {
+      st.values = st.values.map(function (v, i) {
+        return +walk(v, v * 0.06, RADAR_RANGE[i][0], RADAR_RANGE[i][1]).toFixed(1);
+      });
+    });
+  }
+
+  /* ==================== 业务换算 ==================== */
+  function aqiLevel(v) {
+    if (v <= 50) return { text: '优', color: '#00ffa3', cls: 'b0' };
+    if (v <= 100) return { text: '良', color: '#ffe14d', cls: 'b1' };
+    if (v <= 150) return { text: '轻度污染', color: '#ff9f43', cls: 'b2' };
+    if (v <= 200) return { text: '中度污染', color: '#ff6b3b', cls: 'b3' };
+    if (v <= 300) return { text: '重度污染', color: '#ff4d5e', cls: 'b4' };
+    return { text: '严重污染', color: '#d24dff', cls: 'b5' };
+  }
+  function uvLevel(v) {
+    if (v <= 2) return '弱';
+    if (v <= 4) return '中等';
+    if (v <= 6) return '强';
+    if (v <= 9) return '很强';
+    return '极强';
+  }
+
+  /* ==================== ECharts 公共样式 ==================== */
+  var TOOLTIP_BASE = {
+    backgroundColor: 'rgba(8,20,45,.92)',
+    borderColor: 'rgba(0,229,255,.35)',
+    borderWidth: 1,
+    textStyle: { color: '#e8f6ff', fontSize: 12 }
+  };
+  /* 垂直渐变（面积图 / 柱图） */
+  function LG(c0, c1) {
+    return new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: c0 }, { offset: 1, color: c1 }]);
+  }
+  /* 水平渐变（横向条形） */
+  function LGX(c0, c1) {
+    return new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: c0 }, { offset: 1, color: c1 }]);
+  }
+
+  var chartGauge, chartTempHum, chartWeek, chartRank, chartRose, chartRadar;
+
+  /* ---------- ① AQI 仪表盘 ---------- */
+  function gaugeOption() {
+    var lv = aqiLevel(state.aqi);
+    return {
+      textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' },
+      tooltip: Object.assign({
+        trigger: 'item',
+        formatter: function (p) { return '实时 AQI：' + p.value + '（' + aqiLevel(p.value).text + '）'; }
+      }, TOOLTIP_BASE),
+      series: [{
+        type: 'gauge', min: 0, max: 300, splitNumber: 6,
+        radius: '82%', center: ['50%', '55%'],
+        startAngle: 210, endAngle: -30,
+        axisLine: {
+          lineStyle: {
+            width: 14,
+            color: [[0.167, '#00ffa3'], [0.334, '#ffe14d'], [0.5, '#ff9f43'], [0.667, '#ff6b3b'], [1, '#ff4d5e']]
+          }
+        },
+        pointer: { length: '58%', width: 5, itemStyle: { color: 'auto' } },
+        anchor: { show: true, size: 9, showAbove: true, itemStyle: { color: '#0a1a38', borderColor: '#00e5ff', borderWidth: 2 } },
+        axisTick: { show: false },
+        splitLine: { distance: 14, length: 10, lineStyle: { color: 'rgba(255,255,255,.5)', width: 2 } },
+        axisLabel: { show: false },
+        title: { offsetCenter: [0, '64%'], color: 'rgba(255,255,255,.8)', fontSize: 14 },
+        detail: {
+          valueAnimation: true, offsetCenter: [0, '30%'], fontSize: 40, fontWeight: 700,
+          fontFamily: 'Bahnschrift, Segoe UI, Consolas, sans-serif',
+          color: lv.color,
+          formatter: function (v) { return Math.round(v); }
+        },
+        data: [{ value: state.aqi, name: lv.text }]
+      }],
+      animationDuration: 900, animationDurationUpdate: 700, animationEasingUpdate: 'cubicOut'
+    };
+  }
+
+  /* ---------- ② 24 小时温湿度（双 Y 轴） ---------- */
+  function tempHumOption() {
+    var temps = state.tempBase.map(function (b, i) { return +(b + state.tempNoise[i]).toFixed(1); });
+    var hums = state.humBase.map(function (b, i) { return Math.round(b + state.humNoise[i]); });
+    return {
+      textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' },
+      tooltip: Object.assign({
+        trigger: 'axis',
+        axisPointer: { type: 'line', lineStyle: { color: 'rgba(0,229,255,.4)' } }
+      }, TOOLTIP_BASE),
+      legend: { top: 2, right: 14, itemWidth: 16, itemHeight: 8, itemGap: 14, data: ['温度', '湿度'], textStyle: { color: 'rgba(255,255,255,.65)', fontSize: 11 } },
+      grid: { left: 46, right: 46, top: 34, bottom: 26 },
+      xAxis: {
+        type: 'category', boundaryGap: false, data: state.hours,
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: 'rgba(255,255,255,.18)' } },
+        axisLabel: { color: 'rgba(255,255,255,.5)', fontSize: 10, interval: 3 }
+      },
+      yAxis: [
+        {
+          type: 'value', name: '℃',
+          min: function (v) { return Math.floor(v.min - 1); },
+          max: function (v) { return Math.ceil(v.max + 1); },
+          nameTextStyle: { color: 'rgba(0,229,255,.7)', fontSize: 10 },
+          axisLabel: { color: 'rgba(255,255,255,.5)', fontSize: 10 },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,.06)' } }
+        },
+        {
+          type: 'value', name: '%', min: 20, max: 100, interval: 20,
+          nameTextStyle: { color: 'rgba(0,255,163,.7)', fontSize: 10 },
+          axisLabel: { color: 'rgba(255,255,255,.5)', fontSize: 10 },
+          splitLine: { show: false }
+        }
+      ],
+      series: [
+        {
+          name: '温度', type: 'line', smooth: true, showSymbol: false, symbol: 'circle', symbolSize: 5,
+          data: temps, z: 3,
+          lineStyle: { width: 2.5, color: '#00e5ff', shadowColor: 'rgba(0,229,255,.5)', shadowBlur: 10 },
+          itemStyle: { color: '#00e5ff' },
+          areaStyle: { color: LG('rgba(0,229,255,.30)', 'rgba(0,229,255,0)') }
+        },
+        {
+          name: '湿度', type: 'line', yAxisIndex: 1, smooth: true, showSymbol: false,
+          data: hums, z: 2,
+          lineStyle: { width: 2, type: 'dashed', color: '#00ffa3' },
+          itemStyle: { color: '#00ffa3' },
+          areaStyle: { color: LG('rgba(0,255,163,.15)', 'rgba(0,255,163,0)') }
+        }
+      ],
+      animationDuration: 900, animationDurationUpdate: 700, animationEasingUpdate: 'cubicOut'
+    };
+  }
+
+  /* ---------- ③ 近 7 日 AQI × PM2.5 柱线组合 ---------- */
+  function weekOption() {
+    return {
+      textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' },
+      tooltip: Object.assign({
+        trigger: 'axis',
+        axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(0,229,255,.06)' } }
+      }, TOOLTIP_BASE),
+      legend: { top: 6, right: 14, itemWidth: 14, itemHeight: 9, itemGap: 16, data: ['AQI', 'PM2.5'], textStyle: { color: 'rgba(255,255,255,.65)', fontSize: 11 } },
+      grid: { left: 46, right: 48, top: 40, bottom: 28 },
+      xAxis: {
+        type: 'category', data: state.weekDays,
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: 'rgba(255,255,255,.18)' } },
+        axisLabel: { color: 'rgba(255,255,255,.55)', fontSize: 11 }
+      },
+      yAxis: [
+        {
+          type: 'value', name: 'AQI', min: 0,
+          max: function (v) { return Math.ceil((v.max + 20) / 50) * 50; },
+          nameTextStyle: { color: 'rgba(0,229,255,.7)', fontSize: 10 },
+          axisLabel: { color: 'rgba(255,255,255,.5)', fontSize: 10 },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,.06)' } }
+        },
+        {
+          type: 'value', name: 'PM2.5', min: 0,
+          max: function (v) { return Math.ceil((v.max + 15) / 30) * 30; },
+          nameTextStyle: { color: 'rgba(0,255,163,.7)', fontSize: 10 },
+          axisLabel: { color: 'rgba(255,255,255,.5)', fontSize: 10 },
+          splitLine: { show: false }
+        }
+      ],
+      series: [
+        {
+          name: 'AQI', type: 'bar', barWidth: 22, data: state.weekAqi, z: 2,
+          itemStyle: { borderRadius: [4, 4, 0, 0], color: LG('#00e5ff', 'rgba(79,157,255,.22)') },
+          label: { show: true, position: 'top', color: 'rgba(255,255,255,.55)', fontSize: 10 }
+        },
+        {
+          name: 'PM2.5', type: 'line', yAxisIndex: 1, smooth: true, symbol: 'circle', symbolSize: 7,
+          data: state.weekPm, z: 3,
+          lineStyle: { width: 2.5, color: '#00ffa3', shadowColor: 'rgba(0,255,163,.5)', shadowBlur: 10 },
+          itemStyle: { color: '#00ffa3', borderColor: '#050a1f', borderWidth: 2 },
+          label: { show: true, position: 'top', color: 'rgba(0,255,163,.85)', fontSize: 10 }
+        }
+      ],
+      animationDuration: 900, animationDurationUpdate: 700, animationEasingUpdate: 'cubicOut'
+    };
+  }
+
+  /* ---------- ④ 城区 AQI 排行（横向渐变条形） ---------- */
+  function sortDistricts() {
+    return DISTRICTS
+      .map(function (n) { return { name: n, v: state.districtAqi[n] }; })
+      .sort(function (a, b) { return a.v - b.v; });
+  }
+  function rankColor(v) {
+    var cs;
+    if (v <= 50) cs = ['#00e676', '#00c9a7'];
+    else if (v <= 100) cs = ['#ffd54d', '#ffa726'];
+    else if (v <= 150) cs = ['#ff9f43', '#ff6b3b'];
+    else cs = ['#ff4d5e', '#d6336c'];
+    return LGX(cs[0], cs[1]);
+  }
+  function rankOption() {
+    var sorted = sortDistricts();
+    return {
+      textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' },
+      tooltip: Object.assign({
+        trigger: 'item',
+        formatter: function (p) { return p.name + '<br/>AQI：' + p.value + '（' + aqiLevel(p.value).text + '）'; }
+      }, TOOLTIP_BASE),
+      grid: { left: 10, right: 58, top: 18, bottom: 18, containLabel: true },
+      xAxis: {
+        type: 'value', min: 0,
+        max: function (v) { return Math.ceil((v.max + 15) / 30) * 30; },
+        axisLine: { show: false }, axisTick: { show: false },
+        axisLabel: { color: 'rgba(255,255,255,.4)', fontSize: 10 },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,.06)' } }
+      },
+      yAxis: {
+        type: 'category', inverse: true,
+        data: sorted.map(function (d) { return d.name; }),
+        axisLine: { show: false }, axisTick: { show: false },
+        axisLabel: { color: 'rgba(255,255,255,.78)', fontSize: 12 }
+      },
+      series: [{
+        type: 'bar', barWidth: 13,
+        data: sorted.map(function (d) {
+          return { value: d.v, itemStyle: { color: rankColor(d.v) } };
+        }),
+        showBackground: true,
+        backgroundStyle: { color: 'rgba(255,255,255,.045)', borderRadius: [0, 7, 7, 0] },
+        itemStyle: { borderRadius: [0, 7, 7, 0] },
+        label: { show: true, position: 'right', distance: 8, color: 'rgba(255,255,255,.85)', fontSize: 11, fontFamily: 'Bahnschrift, Consolas, monospace' }
+      }],
+      animationDuration: 900, animationDurationUpdate: 700, animationEasingUpdate: 'cubicOut'
+    };
+  }
+
+  /* ---------- ⑤ 污染物构成玫瑰图 ---------- */
+  function roseOption() {
+    return {
+      textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' },
+      tooltip: Object.assign({
+        trigger: 'item',
+        formatter: function (p) { return p.name + '：' + p.percent.toFixed(1) + '%'; }
+      }, TOOLTIP_BASE),
+      color: PAL,
+      series: [{
+        type: 'pie', roseType: 'radius', radius: ['14%', '64%'], center: ['50%', '52%'],
+        itemStyle: { borderRadius: 5, borderColor: '#050a1f', borderWidth: 2 },
+        label: {
+          color: 'rgba(255,255,255,.72)', fontSize: 10.5,
+          formatter: function (p) { return p.name + ' ' + p.percent.toFixed(1) + '%'; }
+        },
+        labelLine: { length: 6, length2: 10, lineStyle: { color: 'rgba(255,255,255,.3)' } },
+        data: state.rose
+      }],
+      animationDuration: 900, animationDurationUpdate: 700, animationEasingUpdate: 'cubicOut'
+    };
+  }
+
+  /* ---------- ⑥ 站点综合指数雷达 ---------- */
+  var RADAR_STYLES = PAL.map(function (c) {
+    return { lineStyle: { width: 1.6, color: c }, itemStyle: { color: c }, areaStyle: { color: rgba(c, 0.10) } };
+  });
+  function buildRadarData() {
+    return state.radar.map(function (s, i) {
+      return Object.assign({ name: s.name, value: s.values }, RADAR_STYLES[i]);
+    });
+  }
+  function radarOption() {
+    return {
+      textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' },
+      tooltip: Object.assign({
+        trigger: 'item',
+        formatter: function (p) {
+          var s = '<b>' + p.name + '</b>';
+          p.value.forEach(function (v, i) { s += '<br/>' + RADAR_IND[i].name + '：' + v; });
+          return s;
+        }
+      }, TOOLTIP_BASE),
+      legend: { bottom: 2, left: 'center', itemWidth: 10, itemHeight: 10, itemGap: 10, data: STATIONS, textStyle: { color: 'rgba(255,255,255,.6)', fontSize: 10.5 } },
+      radar: {
+        center: ['50%', '48%'], radius: '56%',
+        indicator: RADAR_IND,
+        axisName: { color: 'rgba(255,255,255,.6)', fontSize: 10 },
+        splitArea: { areaStyle: { color: ['rgba(0,229,255,.05)', 'rgba(0,229,255,.02)'] } },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,.12)' } },
+        axisLine: { lineStyle: { color: 'rgba(255,255,255,.14)' } }
+      },
+      series: [{ type: 'radar', symbolSize: 3, data: buildRadarData() }],
+      animationDuration: 900, animationDurationUpdate: 700, animationEasingUpdate: 'cubicOut'
+    };
+  }
+
+  function initCharts() {
+    chartGauge = echarts.init($('#chartGauge'));
+    chartTempHum = echarts.init($('#chartTempHum'));
+    chartWeek = echarts.init($('#chartWeek'));
+    chartRank = echarts.init($('#chartRank'));
+    chartRose = echarts.init($('#chartRose'));
+    chartRadar = echarts.init($('#chartRadar'));
+    chartGauge.setOption(gaugeOption());
+    chartTempHum.setOption(tempHumOption());
+    chartWeek.setOption(weekOption());
+    chartRank.setOption(rankOption());
+    chartRose.setOption(roseOption());
+    chartRadar.setOption(radarOption());
+  }
+
+  /* 每轮图表刷新：仅更新数据部分，保留 ECharts 过渡动画 */
+  function renderCharts() {
+    var lv = aqiLevel(state.aqi);
+    chartGauge.setOption({ series: [{ data: [{ value: state.aqi, name: lv.text }], detail: { color: lv.color } }] });
+
+    var temps = state.tempBase.map(function (b, i) { return +(b + state.tempNoise[i]).toFixed(1); });
+    var hums = state.humBase.map(function (b, i) { return Math.round(b + state.humNoise[i]); });
+    chartTempHum.setOption({ series: [{ data: temps }, { data: hums }] });
+
+    chartWeek.setOption({ series: [{ data: state.weekAqi }, { data: state.weekPm }] });
+
+    var sorted = sortDistricts();
+    chartRank.setOption({
+      yAxis: { data: sorted.map(function (d) { return d.name; }) },
+      series: [{
+        data: sorted.map(function (d) { return { value: d.v, itemStyle: { color: rankColor(d.v) } }; })
+      }]
+    });
+
+    chartRose.setOption({ series: [{ data: state.rose }] });
+    chartRadar.setOption({ series: [{ data: buildRadarData() }] });
+  }
+
+  /* ==================== 中列数字翻牌卡 ==================== */
+  function setNum(id, val, dec) {
+    var el = document.getElementById(id);
+    var txt = dec ? val.toFixed(dec) : String(Math.round(val));
+    if (el.textContent !== txt) {
+      el.textContent = txt;
+      el.classList.remove('flip');
+      void el.offsetWidth; /* 强制重排，重启动画 */
+      el.classList.add('flip');
+    }
+  }
+  var lastVals = {};
+  function renderTrend(key, val, dec) {
+    var el = document.getElementById('trend-' + key);
+    if (!(key in lastVals)) {
+      lastVals[key] = val;
+      el.textContent = '—';
+      el.className = 'kpi-trend';
+      return;
+    }
+    var diff = val - lastVals[key];
+    lastVals[key] = val;
+    if (Math.abs(diff) < (dec ? 0.05 : 0.5)) {
+      el.textContent = '— 持平';
+      el.className = 'kpi-trend';
+      return;
+    }
+    var num = dec ? Math.abs(diff).toFixed(1) : String(Math.abs(Math.round(diff)));
+    el.textContent = (diff > 0 ? '▲ +' : '▼ -') + num;
+    el.className = 'kpi-trend ' + (diff > 0 ? 'up' : 'down');
+  }
+  function renderKpis() {
+    setNum('kpiAqi', state.aqi);
+    setNum('kpiPm', state.pm25);
+    setNum('kpiTemp', state.avgTemp, 1);
+    setNum('kpiUv', state.uv);
+    var lv = aqiLevel(state.aqi);
+    var lvEl = document.getElementById('kpiAqiLevel');
+    lvEl.textContent = '等级 · ' + lv.text;
+    lvEl.style.color = lv.color;
+    document.getElementById('kpiUvLevel').textContent = '强度 · ' + uvLevel(state.uv);
+    renderTrend('aqi', state.aqi, 0);
+    renderTrend('pm', state.pm25, 0);
+    renderTrend('temp', state.avgTemp, 1);
+    renderTrend('uv', state.uv, 0);
+    /* 表头等级徽标同步变色 */
+    var chip = $('#aqiChip');
+    chip.textContent = lv.text;
+    chip.style.color = lv.color;
+    chip.style.borderColor = rgba(lv.color, 0.55);
+    chip.style.background = rgba(lv.color, 0.10);
+  }
+
+  /* ==================== 右列实时监测数据表 ==================== */
+  function buildTable() {
+    $('#monitorBody').innerHTML = DISTRICTS.map(function (n) {
+      return '<div class="trow" data-name="' + n + '">' +
+        '<span class="t-name">' + n + '</span>' +
+        '<span class="t-aqi">--</span>' +
+        '<span class="t-lv"><i class="badge">--</i></span>' +
+        '<span class="t-temp">--</span>' +
+        '</div>';
+    }).join('');
+  }
+  function renderTable() {
+    var rows = document.querySelectorAll('#monitorBody .trow');
+    for (var i = 0; i < rows.length; i++) {
+      var name = rows[i].getAttribute('data-name');
+      var v = state.districtAqi[name];
+      var lv = aqiLevel(v);
+      var aqiCell = rows[i].children[1];
+      aqiCell.textContent = v;
+      aqiCell.style.color = lv.color;
+      var badge = rows[i].children[2].firstElementChild;
+      badge.textContent = lv.text;
+      badge.className = 'badge ' + lv.cls;
+      rows[i].children[3].textContent = state.districtTemp[name].toFixed(1) + ' ℃';
+    }
+  }
+
+  /* ==================== 左列告警滚动列表 ==================== */
+  function genAlarm(timeStr) {
+    var t = pick(ALARM_TYPES);
+    return {
+      time: timeStr || fmtTime(new Date()),
+      station: pick(STATIONS),
+      type: t.type,
+      level: t.level
+    };
+  }
+  function makeAlarmItem(a) {
+    var li = document.createElement('li');
+    li.className = 'alarm-item ' + (a.level === 'red' ? 'lv-red' : 'lv-orange');
+    li.innerHTML =
+      '<span class="al-time">' + a.time + '</span>' +
+      '<span class="al-station">' + a.station + '</span>' +
+      '<span class="al-type">' + a.type + '</span>' +
+      '<i class="al-badge">' + (a.level === 'red' ? '红色预警' : '橙色预警') + '</i>';
+    return li;
+  }
+  function initAlarmList() {
+    var ul = $('#alarmList');
+    var now = Date.now();
+    for (var i = 0; i < 12; i++) {
+      /* 最新时间在最上面 */
+      ul.appendChild(makeAlarmItem(genAlarm(fmtTime(new Date(now - i * 3 * 60000)))));
+    }
+    $('#alarmCount').textContent = state.alarmCount;
+  }
+  /* 每 4 秒：整列向上滚动一行，顶部移出的旧行回收，同时插入一条新告警 */
+  function alarmStep() {
+    var ul = $('#alarmList');
+    var first = ul.firstElementChild;
+    if (!first) return;
+    var rowH = first.offsetHeight;
+    ul.style.transition = 'transform .55s ease-in-out';
+    ul.style.transform = 'translateY(-' + rowH + 'px)';
+    setTimeout(function () {
+      ul.style.transition = 'none';
+      if (ul.firstElementChild) ul.removeChild(ul.firstElementChild);
+      var li = makeAlarmItem(genAlarm());
+      li.classList.add('fresh');
+      ul.insertBefore(li, ul.firstElementChild);
+      ul.style.transform = 'translateY(0)';
+      state.alarmCount += 1;
+      $('#alarmCount').textContent = state.alarmCount;
+    }, 620);
+  }
+  function startAlarmLoop() {
+    var body = $('#alarmBody');
+    var timer = setInterval(alarmStep, 4000);
+    body.addEventListener('mouseenter', function () { clearInterval(timer); });
+    body.addEventListener('mouseleave', function () {
+      clearInterval(timer);
+      timer = setInterval(alarmStep, 4000);
+    });
+  }
+
+  /* ==================== 顶栏实时时钟 ==================== */
+  function renderClock() {
+    var d = new Date();
+    $('#clock').innerHTML =
+      d.getFullYear() + '年' + pad(d.getMonth() + 1) + '月' + pad(d.getDate()) + '日 ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
+      '<span class="clk-week">' + WEEK_CN[d.getDay()] + '</span>';
+  }
+
+  /* ==================== 主循环与启动 ==================== */
+  function tick() {
+    updateState();
+    renderCharts();
+    renderKpis();
+    renderTable();
+  }
+
+  function initAll() {
+    initData();
+    buildTable();
+    renderTable();
+    renderKpis();
+    initAlarmList();
+    initCharts();
+    renderClock();
+    setInterval(renderClock, 1000); /* 时钟 1s */
+    setInterval(tick, 3000);        /* 图表与数据 3s */
+    startAlarmLoop();               /* 告警 4s */
+  }
+
+  /* 加载失败提示层 */
+  function showBootError(msg) {
+    var boot = $('#boot');
+    boot.classList.add('error');
+    $('#bootText').textContent = msg || '图表库加载失败，请检查网络连接后重试';
+    $('#bootRetry').hidden = false;
+  }
+
+  /* 1920×1080 等比缩放并居中，适配任意窗口 */
+  function fitScreen() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    var el = $('#screen');
+    el.style.transform = 'scale(' + s + ')';
+    el.style.left = (window.innerWidth - 1920 * s) / 2 + 'px';
+    el.style.top = (window.innerHeight - 1080 * s) / 2 + 'px';
+  }
+
+  $('#bootRetry').addEventListener('click', function () { window.location.reload(); });
+  window.addEventListener('resize', fitScreen);
+  fitScreen();
+
+  window.addEventListener('load', function () {
+    var boot = $('#boot');
+    if (typeof echarts === 'undefined') {
+      showBootError('图表库（ECharts）加载失败，请检查网络连接后重试');
+      return;
+    }
+    try {
+      initAll();
+      boot.style.opacity = '0';
+      setTimeout(function () { boot.remove(); }, 320);
+    } catch (err) {
+      showBootError('初始化异常：' + err.message);
+    }
+  });
+})();
+</script>
+</body>
+</html>
